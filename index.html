@@ -336,7 +336,9 @@
     // This reads each MedicationRequest's medication name and details and places
     // them in the labeled list; the student sees an empty state if there are none.
     function showMedications(requests) {
-      medicationRequests = requests || [];
+      medicationRequests = (requests || []).filter(function (request) {
+  return request && request.status !== "completed";
+});
       var list = document.getElementById("medications");
       list.textContent = "";
       medicationRequests.forEach(function (request) {
