@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your Pillboxx | SMART Patient App</title>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17212b; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem); line-height: 1.65; }
+    main { max-width: 48rem; margin: 0 auto; padding: 1.5rem; background: #fff; border: 1px solid #c7d0da; border-radius: 0.5rem; }
+    h1 { margin-top: 0; font-size: clamp(2rem, 1.7rem + 1.4vw, 2.5rem); line-height: 1.2; }
+    h2 { margin: 1.6rem 0 0.6rem; font-size: clamp(1.5rem, 1.35rem + 0.6vw, 1.75rem); line-height: 1.3; }
+    h3 { font-size: 1.3em; line-height: 1.35; }
+    .identity { margin: 0; }
+    .medications { margin: 0; padding-left: 1.25rem; }
+    .medications li { padding: 0.75rem 0; border-top: 1px solid #c7d0da; }
+    .medications li.new-medication { margin-top: 0.5rem; padding: 0.75rem; border: 2px solid #174ea6; border-radius: 0.35rem; }
+    .new-medication-label { display: block; margin-bottom: 0.35rem; font-weight: 700; }
+    .medication-name { font-weight: 700; }
+    .medication-detail { display: block; color: #3d4b59; }
+    .label-camera { margin: 1rem 0; padding: 1rem; border: 1px solid #c7d0da; border-radius: 0.35rem; }
+    .label-camera-actions button { min-height: 2.75rem; }
+    .label-camera-frame { width: 100%; max-width: 32rem; aspect-ratio: 4 / 3; overflow: hidden; margin-top: 0.75rem; background: #17212b; }
+    #label-camera-video { width: 100%; height: 100%; object-fit: cover; transform: scale(1); transform-origin: center; }
+    #label-zoom { display: block; width: 100%; max-width: 32rem; min-height: 2.75rem; }
+    .otc-form { margin-top: 1rem; padding: 1rem; border: 1px solid #c7d0da; border-radius: 0.35rem; }
+    .otc-form label { display: block; margin-top: 0.75rem; font-weight: 600; }
+    .otc-form input { width: 100%; max-width: 24rem; min-height: 3rem; font: inherit; }
+    .otc-form fieldset { margin-top: 1rem; }
+    .check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+    .check-grid label { display: flex; align-items: center; gap: 0.65rem; min-height: 2.75rem; font-weight: 400; }
+    .check-grid input { width: 1.25rem; height: 1.25rem; min-height: auto; }
+    #barcode-video { display: block; width: 100%; max-height: 16rem; margin-top: 0.75rem; background: #17212b; }
+    .otc-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+    .status, .error { padding: 0.75rem; border: 1px solid #7a8794; border-radius: 0.25rem; }
+    .error { border-color: #8a1f1f; }
+    a, button, input, select { font: inherit; }
+    button { min-height: 3rem; padding: 0.55rem 0.9rem; line-height: 1.35; }
+    input:not([type="checkbox"]):not([type="range"]), select { min-height: 3rem; padding: 0.45rem 0.65rem; }
+    :focus-visible { outline: 3px solid #174ea6; outline-offset: 3px; }
+    @media (max-width: 28rem) { main { padding: 1rem; } body { padding: 0.5rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Your Pillboxx</h1>
+    <section id="signed-out" aria-labelledby="signed-out-heading">
+      <h2 id="signed-out-heading">Sign in</h2>
+      <p>Sign in as a patient to view your identity and medications from the SMART sandbox.</p>
+      <ul>
+        <li><a href="./launch.html">Sign in</a></li>
+        <li><a href="./health.html">Health check</a></li>
+      </ul>
+    </section>
+    <section id="record" hidden aria-labelledby="identity">
+      <h2 id="identity" class="identity"></h2>
+      <h2>Medications</h2>
+      <p id="loading" class="status" role="status">Loading patient record…</p>
+      <p id="medication-error" class="error" role="alert" hidden></p>
+      <p id="empty-state" hidden>No prescription medications were returned by the sandbox.</p>
+      <ul id="medications" class="medications" aria-label="Medications"></ul>
+      <section class="label-camera" aria-labelledby="label-camera-heading">
+        <h2 id="label-camera-heading">Read a prescription bottle</h2>
+        <p>Use a magnified live camera view to read the printed label. The app does not take, save, or send a photo. Zoom enlarges and crops the preview; clarity depends on your camera and lighting.</p>
+        <p class="label-camera-actions"><button id="label-camera-start" type="button">Turn on camera</button> <button id="label-camera-stop" type="button" hidden>Turn off camera</button></p>
+        <div id="label-camera-panel" hidden>
+          <div class="label-camera-frame"><video id="label-camera-video" autoplay muted playsinline aria-label="Live magnified view of a prescription bottle"></video></div>
+          <label for="label-zoom">Magnification: <output id="label-zoom-value" for="label-zoom" aria-live="polite">1×</output></label>
+          <input id="label-zoom" type="range" min="1" max="4" step="0.1" value="1">
+        </div>
+        <p id="label-camera-status" role="status" aria-live="polite"></p>
+      </section>
+      <p><button id="otc-toggle" type="button" aria-expanded="false">Add an over-the-counter medication</button></p>
+      <form id="otc-form" class="otc-form" aria-labelledby="otc-heading" hidden>
+        <h3 id="otc-heading">Add an over-the-counter medication</h3>
+        <p>Scan or enter the UPC to find a possible product match. The lookup sends only the UPC to the product catalog. Confirm the name and strength against the package, then enter its label directions and pillbox schedule.</p>
+        <p><button id="scan-upc" type="button">Scan UPC with camera</button> <button id="stop-scan" type="button" hidden>Stop camera</button></p>
+        <video id="barcode-video" autoplay muted playsinline hidden aria-label="Camera view for scanning a UPC"></video>
+        <p id="scan-status" role="status" aria-live="polite"></p>
+        <label for="otc-upc">UPC or barcode (optional)</label>
+        <input id="otc-upc" type="text" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9]{8,14}">
+        <p><button id="lookup-upc" type="button">Find product from UPC</button></p>
+        <p id="lookup-status" role="status" aria-live="polite"></p>
+        <label id="otc-match-label" for="otc-match" hidden>Possible product matches</label>
+        <select id="otc-match" hidden></select>
+        <p><button id="use-product-match" type="button" hidden>Use selected product name</button></p>
+        <label for="otc-name">Medication or supplement name</label>
+        <input id="otc-name" type="text" required maxlength="120">
+        <label for="otc-strength">Strength (optional)</label>
+        <input id="otc-strength" type="text" maxlength="80">
+        <label for="otc-directions">Directions from the product label</label>
+        <input id="otc-directions" type="text" required maxlength="240" placeholder="For example: Take one tablet daily">
+        <label for="otc-count">Pills per selected section, each day</label>
+        <input id="otc-count" type="number" min="1" max="20" step="1" required>
+        <fieldset>
+          <legend>Days to place it</legend>
+          <div class="check-grid">
+            <label><input id="otc-day-mon" type="checkbox"> Monday</label>
+            <label><input id="otc-day-tue" type="checkbox"> Tuesday</label>
+            <label><input id="otc-day-wed" type="checkbox"> Wednesday</label>
+            <label><input id="otc-day-thu" type="checkbox"> Thursday</label>
+            <label><input id="otc-day-fri" type="checkbox"> Friday</label>
+            <label><input id="otc-day-sat" type="checkbox"> Saturday</label>
+            <label><input id="otc-day-sun" type="checkbox"> Sunday</label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Pillbox sections</legend>
+          <div class="check-grid">
+            <label><input id="otc-slot-morning" type="checkbox"> Morning</label>
+            <label><input id="otc-slot-noon" type="checkbox"> Noon</label>
+            <label><input id="otc-slot-evening" type="checkbox"> Evening</label>
+            <label><input id="otc-slot-bedtime" type="checkbox"> Bedtime</label>
+          </div>
+        </fieldset>
+        <p id="otc-error" class="error" role="alert" hidden></p>
+        <div class="otc-actions">
+          <button id="otc-save" type="button">Add to medication list</button>
+          <button id="otc-cancel" type="button">Cancel</button>
+        </div>
+      </form>
+      <section aria-labelledby="pillboxx-heading">
+        <h2 id="pillboxx-heading">Pillboxx</h2>
+        <p>Weekly placement suggestions use the directions recorded for each prescription. Choose a preferred daily section when the prescription does not specify a time.</p>
+        <ul id="pillboxx-list" class="medications" aria-label="Pillboxx placement list"></ul>
+      </section>
+      <p><a href="./" id="sign-out">Sign out</a></p>
+    </section>
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+  <script>
+    var params = new URLSearchParams(location.search);
+    var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    var editingPreference = {};
+    var otcStorageKey = "break-app-otc-medications-v1";
+    var medicationRequests = [];
+    var newMedicationIds = Object.create(null);
+    var cameraStream = null;
+    var labelCameraStream = null;
+    var scanTimer = null;
+    var scanInProgress = false;
+    var productCandidates = [];
+    // Set this to the deployed lookup Worker URL after deploying upc-lookup-worker.js.
+    var UPC_LOOKUP_ENDPOINT = "";
+
+    // The ready client supplies the signed-in patient id; this reads that Patient,
+    // then requests only MedicationRequest records for the same patient.
+    FHIR.oauth2.ready().then(loadRecord).catch(function (error) {
+      if (cameBackFromAuth) showPageError(error);
+    });
+
+    document.getElementById("sign-out").addEventListener("click", function (event) {
+      event.preventDefault();
+      stopLabelCamera();
+      sessionStorage.clear();
+      location.href = "./";
+    });
+
+    document.getElementById("otc-toggle").addEventListener("click", function () {
+      var form = document.getElementById("otc-form");
+      form.hidden = !form.hidden;
+      document.getElementById("otc-toggle").setAttribute("aria-expanded", String(!form.hidden));
+    });
+    document.getElementById("scan-upc").addEventListener("click", startBarcodeScan);
+    document.getElementById("label-camera-start").addEventListener("click", startLabelCamera);
+    document.getElementById("label-camera-stop").addEventListener("click", stopLabelCamera);
+    document.getElementById("label-zoom").addEventListener("input", updateLabelZoom);
+    document.getElementById("stop-scan").addEventListener("click", stopBarcodeScan);
+    document.getElementById("lookup-upc").addEventListener("click", lookupProductByUpc);
+    document.getElementById("use-product-match").addEventListener("click", useSelectedProductMatch);
+    document.getElementById("otc-save").addEventListener("click", saveOtcMedication);
+    document.getElementById("otc-cancel").addEventListener("click", function () {
+      stopBarcodeScan();
+      document.getElementById("otc-form").hidden = true;
+      document.getElementById("otc-toggle").setAttribute("aria-expanded", "false");
+    });
+
+    // This reads Patient identity first, then shows medication requests or a plain
+    // language search error while keeping the identity visible.
+    function loadRecord(client) {
+      return client.patient.read().then(function (patient) {
+        showIdentity(patient);
+        document.getElementById("signed-out").hidden = true;
+        document.getElementById("record").hidden = false;
+        return searchMedications(client, client.patient.id).then(function (medications) {
+          document.getElementById("loading").hidden = true;
+          identifyNewMedicationRequests(medications, client.patient.id);
+          showMedications(medications);
+        }).catch(function () {
+          document.getElementById("loading").hidden = true;
+          document.getElementById("medication-error").textContent =
+            "Medications could not be loaded. Please try again later.";
+          document.getElementById("medication-error").hidden = false;
+          showMedications([]);
+        });
+      }).catch(function (error) { showPageError(error); });
+    }
+
+    // This requests MedicationRequest resources for the authorized patient id
+    // and reads matching resources from the FHIR search Bundle.
+    function searchMedications(client, patientId) {
+      var query = "MedicationRequest?patient=" + encodeURIComponent(patientId)
+        + "&_sort=-authoredon&_count=100";
+      return client.request(query).then(function (bundle) {
+        return ((bundle && bundle.entry) || []).map(function (entry) { return entry.resource; })
+          .filter(function (resource) { return resource && resource.resourceType === "MedicationRequest"; });
+      });
+    }
+
+    // This reads MedicationRequest ids and this patient's saved id list; the
+    // student sees new records labeled after the first successful sign-in.
+    function identifyNewMedicationRequests(requests, patientId) {
+      var key = "break-app-seen-medication-requests-v1-" + encodeURIComponent(patientId);
+      var previousIds = null;
+      try {
+        var saved = localStorage.getItem(key);
+        if (saved !== null) {
+          var parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) previousIds = parsed;
+        }
+      } catch (error) {
+        previousIds = null;
+      }
+
+      newMedicationIds = Object.create(null);
+      var currentIds = requests.map(function (request) { return request.id; }).filter(Boolean);
+      if (previousIds) {
+        var seen = Object.create(null);
+        previousIds.forEach(function (id) { seen[String(id)] = true; });
+        currentIds.forEach(function (id) {
+          if (!seen[String(id)]) newMedicationIds[String(id)] = true;
+        });
+      }
+      try {
+        localStorage.setItem(key, JSON.stringify(currentIds));
+      } catch (error) {
+        // Keep the medication list usable if this browser blocks local storage.
+      }
+    }
+
+    // This reads Patient name and birthDate defensively and calculates
+    // age when possible; the student sees patient identity above medications.
+    function showIdentity(patient) {
+      var birthDate = patient.birthDate || "";
+      document.getElementById("identity").textContent = [
+        formatName(patient.name), birthDate || "Birth date not recorded", formatAge(birthDate)
+      ].join(" · ");
+    }
+
+    // This formats the Patient name list without assuming a first name or given
+    // array exists; the student sees a fallback when the sandbox has no name.
+    function formatName(names) {
+      var list = Array.isArray(names) ? names : [];
+      var name = list.filter(function (item) { return item && item.use === "official"; })[0]
+        || list.filter(Boolean)[0];
+      if (!name) return "Name not recorded";
+      if (name.text) return name.text;
+      var given = Array.isArray(name.given) ? name.given.filter(Boolean).join(" ") : "";
+      return (given + " " + (name.family || "")).trim() || "Name not recorded";
+    }
+
+    // This derives age from Patient.birthDate; the student sees a clear fallback
+    // if the sandbox patient has no recorded birth date.
+    function formatAge(birthDate) {
+      if (!birthDate) return "Age not recorded";
+      var parts = birthDate.split("-").map(Number);
+      var year = parts[0];
+      if (!year) return "Age not recorded";
+      var month = (parts[1] || 1) - 1;
+      var day = parts[2] || 1;
+      var today = new Date();
+      var age = today.getFullYear() - year;
+      if (today.getMonth() < month || (today.getMonth() === month && today.getDate() < day)) age -= 1;
+      return age + " years";
+    }
+
+    // This reads medicationCodeableConcept or medicationReference.display from
+    // a MedicationRequest; the student sees a readable drug name or fallback.
+    function medicationName(request) {
+      var concept = request.medicationCodeableConcept;
+      if (concept) {
+        if (concept.text) return concept.text;
+        var coding = (concept.coding || []).filter(Boolean)[0];
+        if (coding) return coding.display || coding.code || "Medication name not recorded";
+      }
+      return (request.medicationReference && request.medicationReference.display)
+        || "Medication name not recorded";
+    }
+
+    // This maps MedicationRequest.status codes to patient-facing wording; the
+    // student sees a readable prescription status instead of a raw code.
+    function medicationStatusLabel(status) {
+      var labels = {
+        active: "Current",
+        "on-hold": "On hold",
+        completed: "Completed",
+        stopped: "Discontinued",
+        ended: "Ended",
+        cancelled: "Cancelled",
+        "entered-in-error": "Record corrected",
+        draft: "In progress",
+        unknown: "Status unavailable"
+      };
+      return labels[status] || "Status unavailable";
+    }
+
+    // This reads dosageInstruction, status, authoredOn, and requester.display
+    // from MedicationRequest; the student sees plain-language labeled details.
+    function medicationDetails(request) {
+      var details = [];
+      if (request.status) details.push("Prescription status: " + medicationStatusLabel(request.status));
+      var instructions = (request.dosageInstruction || []).filter(Boolean);
+      instructions.forEach(function (instruction) {
+        var direction = instruction.text || "";
+        if (!direction) {
+          var dose = (instruction.doseAndRate || []).filter(function (item) {
+            return item.doseQuantity && item.doseQuantity.value != null;
+          })[0];
+          if (dose) direction = dose.doseQuantity.value
+            + (dose.doseQuantity.unit ? " " + dose.doseQuantity.unit : "");
+          if (instruction.route && instruction.route.text) {
+            direction += (direction ? " · " : "") + "via " + instruction.route.text;
+          }
+        }
+        if (direction) details.push("How to take it: " + direction);
+      });
+      if (request.authoredOn) details.push("Added on: " + request.authoredOn);
+      if (request.requester && request.requester.display) {
+        details.push("Prescribed by: " + request.requester.display);
+      }
+      return details;
+    }
+
+    // This reads each MedicationRequest's medication name and details and places
+    // them in the labeled list; the student sees an empty state if there are none.
+    function showMedications(requests) {
+      medicationRequests = requests || [];
+      var list = document.getElementById("medications");
+      list.textContent = "";
+      medicationRequests.forEach(function (request) {
+        var item = document.createElement("li");
+        if (request.id && newMedicationIds[String(request.id)]) {
+          item.className = "new-medication";
+          var addedLabel = document.createElement("span");
+          addedLabel.className = "new-medication-label";
+          addedLabel.textContent = "Added since last sign-in";
+          item.appendChild(addedLabel);
+        }
+        var name = document.createElement("span");
+        name.className = "medication-name";
+        name.textContent = medicationName(request);
+        item.appendChild(name);
+        medicationDetails(request).forEach(function (detail) {
+          var detailNode = document.createElement("span");
+          detailNode.className = "medication-detail";
+          detailNode.textContent = detail;
+          item.appendChild(detailNode);
+        });
+        list.appendChild(item);
+      });
+      var otcItems = getOtcItems();
+      otcItems.forEach(function (otc) {
+        var item = document.createElement("li");
+        var name = document.createElement("span");
+        name.className = "medication-name";
+        name.textContent = otc.name + (otc.strength ? " " + otc.strength : "");
+        item.appendChild(name);
+        appendMedicationDetail(item, "Added by you · saved on this device");
+        if (otc.barcode) appendMedicationDetail(item, "UPC: " + otc.barcode);
+        appendMedicationDetail(item, "Directions: " + otc.directions);
+        appendMedicationDetail(item, "Pills per section: " + otc.pillCount);
+        list.appendChild(item);
+      });
+      document.getElementById("empty-state").hidden = medicationRequests.length > 0 || otcItems.length > 0;
+      showPillboxx(medicationRequests);
+    }
+
+    // This reads the saved OTC list from this browser; the student sees personal
+    // entries alongside prescriptions without sending them to the FHIR server.
+    function getOtcItems() {
+      try {
+        var items = JSON.parse(localStorage.getItem(otcStorageKey) || "[]");
+        return Array.isArray(items) ? items : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    // This creates a labeled detail line for either a prescription or OTC item;
+    // the student sees product details as readable text.
+    function appendMedicationDetail(item, text) {
+      var detail = document.createElement("span");
+      detail.className = "medication-detail";
+      detail.textContent = text;
+      item.appendChild(detail);
+    }
+
+    // This reads the UPC from the video stream when browser camera and barcode
+    // detection are supported; the student sees the code filled into the form.
+    async function startBarcodeScan() {
+      stopLabelCamera();
+      var status = document.getElementById("scan-status");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = "Camera access is unavailable here. Enter the UPC manually.";
+        return;
+      }
+      if (!window.BarcodeDetector) {
+        status.textContent = "Camera barcode scanning is not supported in this browser. Enter the UPC manually.";
+        return;
+      }
+      try {
+        var supported = await window.BarcodeDetector.getSupportedFormats();
+        var formats = supported.filter(function (format) {
+          return ["upc_a", "upc_e", "ean_8", "ean_13"].indexOf(format) !== -1;
+        });
+        if (!formats.length) {
+          status.textContent = "UPC scanning is not supported in this browser. Enter the code manually.";
+          return;
+        }
+        var detector = new window.BarcodeDetector({formats: formats});
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {facingMode: {ideal: "environment"}}, audio: false
+        });
+        var video = document.getElementById("barcode-video");
+        video.srcObject = cameraStream;
+        video.hidden = false;
+        document.getElementById("stop-scan").hidden = false;
+        await video.play();
+        status.textContent = "Point the camera at the product barcode.";
+        scanTimer = window.setInterval(async function () {
+          if (scanInProgress || !video.videoWidth) return;
+          scanInProgress = true;
+          try {
+            var results = await detector.detect(video);
+            if (results.length && results[0].rawValue) {
+              handleScannedBarcode(results[0].rawValue);
+              stopBarcodeScan();
+            }
+          } catch (error) {
+            status.textContent = "Could not read that barcode. Try again or enter the UPC manually.";
+          } finally {
+            scanInProgress = false;
+          }
+        }, 300);
+      } catch (error) {
+        stopBarcodeScan();
+        status.textContent = "Camera access was not available. Enter the UPC manually.";
+      }
+    }
+
+    // This requests the rear-facing camera after the patient activates it; the
+    // student sees a live prescription-label preview without a captured photo.
+    async function startLabelCamera() {
+      var status = document.getElementById("label-camera-status");
+      stopLabelCamera();
+      stopBarcodeScan();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = "Camera access is unavailable here. You can use your device's built-in magnifier instead.";
+        return;
+      }
+      try {
+        labelCameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {facingMode: {ideal: "environment"}}, audio: false
+        });
+        var video = document.getElementById("label-camera-video");
+        video.srcObject = labelCameraStream;
+        video.style.transform = "scale(1)";
+        document.getElementById("label-zoom").value = "1";
+        document.getElementById("label-zoom-value").textContent = "1×";
+        document.getElementById("label-camera-panel").hidden = false;
+        document.getElementById("label-camera-start").hidden = true;
+        document.getElementById("label-camera-stop").hidden = false;
+        await video.play();
+        status.textContent = "Camera is on. Center the label and adjust magnification as needed.";
+      } catch (error) {
+        stopLabelCamera();
+        status.textContent = "Camera could not be started. Check browser permission, or use your device's built-in magnifier.";
+      }
+    }
+
+    // This stops the prescription-label camera stream; the student sees the
+    // preview close and the browser camera indicator turn off.
+    function stopLabelCamera() {
+      if (labelCameraStream) labelCameraStream.getTracks().forEach(function (track) { track.stop(); });
+      labelCameraStream = null;
+      var video = document.getElementById("label-camera-video");
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+        video.style.transform = "scale(1)";
+      }
+      var panel = document.getElementById("label-camera-panel");
+      if (panel) panel.hidden = true;
+      var startButton = document.getElementById("label-camera-start");
+      var stopButton = document.getElementById("label-camera-stop");
+      if (startButton) startButton.hidden = false;
+      if (stopButton) stopButton.hidden = true;
+    }
+
+    // This reads the magnification slider and scales the live preview; the
+    // student sees a larger cropped view of the bottle label.
+    function updateLabelZoom() {
+      var zoom = document.getElementById("label-zoom").value;
+      document.getElementById("label-camera-video").style.transform = "scale(" + zoom + ")";
+      document.getElementById("label-zoom-value").textContent = zoom + "×";
+    }
+
+    // This places a scanned barcode in the UPC field; the student sees a prompt
+    // to confirm the product name and directions from its package.
+    function handleScannedBarcode(value) {
+      var code = String(value || "").replace(/\D/g, "");
+      document.getElementById("otc-upc").value = code;
+      document.getElementById("scan-status").textContent = code
+        ? "UPC captured. Confirm the product name, strength, and directions from the label."
+        : "No UPC was read. Enter the code manually.";
+      if (code) lookupProductByUpc();
+    }
+
+    // This sends only the UPC to the configured lookup Worker and reads its
+    // product candidates; the student sees matches to compare with the package.
+    async function lookupProductByUpc() {
+      var status = document.getElementById("lookup-status");
+      var code = document.getElementById("otc-upc").value.trim();
+      var select = document.getElementById("otc-match");
+      var label = document.getElementById("otc-match-label");
+      var useButton = document.getElementById("use-product-match");
+      select.textContent = "";
+      label.hidden = true;
+      select.hidden = true;
+      useButton.hidden = true;
+      productCandidates = [];
+      if (!/^\d{8,14}$/.test(code)) {
+        status.textContent = "Enter an 8 to 14 digit UPC/EAN code first.";
+        return;
+      }
+      if (!UPC_LOOKUP_ENDPOINT) {
+        status.textContent = "The product lookup service is not configured yet. You can enter the product details manually.";
+        return;
+      }
+      status.textContent = "Looking up this UPC…";
+      try {
+        var response = await fetch(UPC_LOOKUP_ENDPOINT + "?upc=" + encodeURIComponent(code), {
+          headers: {accept: "application/json"}
+        });
+        if (!response.ok) throw new Error("Lookup service returned " + response.status);
+        var result = await response.json();
+        productCandidates = (result.items || []).filter(function (item) { return item && item.title; });
+        if (!productCandidates.length) {
+          status.textContent = "No product match was found. Enter the product details from the package.";
+          return;
+        }
+        productCandidates.forEach(function (item, index) {
+          var option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = [item.brand, item.title].filter(Boolean).join(" — ");
+          select.appendChild(option);
+        });
+        label.hidden = false;
+        select.hidden = false;
+        useButton.hidden = false;
+        status.textContent = "Compare the possible match with the product package before using it.";
+      } catch (error) {
+        status.textContent = "Product lookup is unavailable. Enter the product details from the package.";
+      }
+    }
+
+    // This reads the selected catalog title and brand into the name field; the
+    // student sees a candidate name to verify and can still edit it.
+    function useSelectedProductMatch() {
+      var select = document.getElementById("otc-match");
+      var item = productCandidates[Number(select.value)];
+      if (!item) return;
+      document.getElementById("otc-name").value = [item.brand, item.title].filter(Boolean).join(" ");
+      document.getElementById("lookup-status").textContent =
+        "Candidate copied. Check the product name and strength against the package.";
+    }
+
+    // This stops the camera stream after scanning or canceling; the student sees
+    // the page camera view close and the camera indicator turn off.
+    function stopBarcodeScan() {
+      if (scanTimer) window.clearInterval(scanTimer);
+      scanTimer = null;
+      if (cameraStream) cameraStream.getTracks().forEach(function (track) { track.stop(); });
+      cameraStream = null;
+      scanInProgress = false;
+      var video = document.getElementById("barcode-video");
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+        video.hidden = true;
+      }
+      var stopButton = document.getElementById("stop-scan");
+      if (stopButton) stopButton.hidden = true;
+    }
+
+    // This reads the patient's entered product, directions, pill count, selected
+    // days and slots; the student sees the OTC item saved only in this browser.
+    function saveOtcMedication() {
+      var error = document.getElementById("otc-error");
+      var barcode = document.getElementById("otc-upc").value.trim();
+      var name = document.getElementById("otc-name").value.trim();
+      var strength = document.getElementById("otc-strength").value.trim();
+      var directions = document.getElementById("otc-directions").value.trim();
+      var pillCountValue = Number(document.getElementById("otc-count").value);
+      var dayOptions = [
+        ["otc-day-mon", "Monday"], ["otc-day-tue", "Tuesday"],
+        ["otc-day-wed", "Wednesday"], ["otc-day-thu", "Thursday"],
+        ["otc-day-fri", "Friday"], ["otc-day-sat", "Saturday"], ["otc-day-sun", "Sunday"]
+      ];
+      var slotOptions = [
+        ["otc-slot-morning", "Morning"], ["otc-slot-noon", "Noon"],
+        ["otc-slot-evening", "Evening"], ["otc-slot-bedtime", "Bedtime"]
+      ];
+      var days = dayOptions.filter(function (option) {
+        return document.getElementById(option[0]).checked;
+      }).map(function (option) { return option[1]; });
+      var slots = slotOptions.filter(function (option) {
+        return document.getElementById(option[0]).checked;
+      }).map(function (option) { return option[1]; });
+      error.hidden = true;
+      if (!name || !directions || !Number.isInteger(pillCountValue) || pillCountValue < 1
+        || pillCountValue > 20 || !days.length || !slots.length) {
+        error.textContent = "Enter the product name and directions, pill count, and at least one day and section.";
+        error.hidden = false;
+        return;
+      }
+      if (barcode && !/^\d{8,14}$/.test(barcode)) {
+        error.textContent = "Enter an 8 to 14 digit UPC/EAN barcode, or leave it blank.";
+        error.hidden = false;
+        return;
+      }
+      var items = getOtcItems();
+      items.push({
+        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        barcode: barcode,
+        name: name,
+        strength: strength,
+        directions: directions,
+        pillCount: pillCountValue,
+        days: days,
+        slots: slots
+      });
+      try {
+        localStorage.setItem(otcStorageKey, JSON.stringify(items));
+      } catch (storageError) {
+        error.textContent = "This browser could not save the OTC medication on this device.";
+        error.hidden = false;
+        return;
+      }
+      stopBarcodeScan();
+      document.getElementById("otc-form").reset();
+      document.getElementById("otc-form").hidden = true;
+      document.getElementById("otc-toggle").setAttribute("aria-expanded", "false");
+      document.getElementById("scan-status").textContent = "";
+      showMedications(medicationRequests);
+    }
+
+    // This reads a MedicationRequest's dosage quantity or directions to find
+    // how many pills the student should see for one scheduled dose.
+    function pillCount(instruction) {
+      var dose = (instruction.doseAndRate || []).filter(function (item) {
+        return item.doseQuantity && item.doseQuantity.value != null;
+      })[0];
+      if (dose) {
+        var unit = (dose.doseQuantity.unit || "").toLowerCase();
+        if (/^(tablet|tablets|capsule|capsules|pill|pills)$/.test(unit)) {
+          return {text: dose.doseQuantity.value + " pill" + (Number(dose.doseQuantity.value) === 1 ? "" : "s"), isPill: true};
+        }
+        return {text: dose.doseQuantity.value + (dose.doseQuantity.unit ? " " + dose.doseQuantity.unit : " unit"), isPill: false};
+      }
+      var text = instruction.text || "";
+      var explicitPill = text.match(/\b(one|a|an|\d+(?:\.\d+)?)\s+(?:tablet|capsule|pill)s?\b/i);
+      if (explicitPill) {
+        var number = /^(one|a|an)$/i.test(explicitPill[1]) ? 1 : Number(explicitPill[1]);
+        return {text: number + " pill" + (number === 1 ? "" : "s"), isPill: true};
+      }
+      if (/\b(one|1)\s+(?:every day|each day|daily|once a day)\b/i.test(text)) {
+        return {text: "1 pill", isPill: true};
+      }
+      return null;
+    }
+
+    // This reads timing.repeat.timeOfDay and dosage text for named pillbox times;
+    // the student sees a slot only when the prescription gives a usable time.
+    function specifiedSlots(instruction) {
+      var timing = instruction.timing && instruction.timing.repeat;
+      var times = (timing && timing.timeOfDay || []).join(" ");
+      var text = (instruction.text || "") + " " + times;
+      var slots = [];
+      if (/morning/i.test(text)) slots.push("Morning");
+      if (/\b(noon|midday|lunch)\b/i.test(text)) slots.push("Noon");
+      if (/\b(evening|dinner)\b/i.test(text)) slots.push("Evening");
+      if (/\b(bedtime|at night|nightly)\b/i.test(text)) slots.push("Bedtime");
+      return slots.filter(function (slot, index) { return slots.indexOf(slot) === index; });
+    }
+
+    // This reads timing.repeat or dosage text to identify a once-daily schedule;
+    // the student is asked for a preferred section if no time is prescribed.
+    function isOnceDaily(instruction) {
+      var repeat = instruction.timing && instruction.timing.repeat;
+      if (repeat && Number(repeat.frequency) === 1 && Number(repeat.period || 1) === 1
+        && /^(d|day|days)$/i.test(repeat.periodUnit || "d")) return true;
+      return /\b(daily|every day|each day|once a day|once daily)\b/i.test(instruction.text || "");
+    }
+
+    // This reads timing.repeat.period and dayOfWeek, plus daily wording, to show
+    // which days apply; the student sees every day or the listed weekdays.
+    function scheduleDays(instruction) {
+      var repeat = instruction.timing && instruction.timing.repeat;
+      var dayNames = {mon:"Monday", tue:"Tuesday", wed:"Wednesday", thu:"Thursday", fri:"Friday", sat:"Saturday", sun:"Sunday"};
+      var days = (repeat && repeat.dayOfWeek || []).map(function (day) {
+        return dayNames[String(day).slice(0, 3).toLowerCase()];
+      }).filter(Boolean);
+      if (days.length === 7) return "every day";
+      if (days.length) return days.join(", ");
+      if (isOnceDaily(instruction)
+        || /\b(every day|each day|daily|every morning|every noon|every evening|every bedtime)\b/i.test(instruction.text || "")) {
+        return "every day";
+      }
+      if (repeat && Number(repeat.period || 1) === 1 && /^(d|day|days)$/i.test(repeat.periodUnit || "d")) {
+        return "every day";
+      }
+      return "the days listed on the prescription";
+    }
+
+    // This reads each active MedicationRequest's dose and timing, then asks for
+    // a daily slot preference when needed; the student sees placement directions.
+    function showPillboxx(requests) {
+      var list = document.getElementById("pillboxx-list");
+      list.textContent = "";
+      requests.forEach(function (request, index) {
+        var item = document.createElement("li");
+        var name = document.createElement("span");
+        name.className = "medication-name";
+        name.textContent = medicationName(request);
+        item.appendChild(name);
+
+        if (request.status && request.status !== "active") {
+          appendPillboxNote(item, "Prescription is " + medicationStatusLabel(request.status).toLowerCase()
+            + "; check with your prescriber before adding it to the pillbox.");
+          list.appendChild(item);
+          return;
+        }
+
+        var instruction = (request.dosageInstruction || []).filter(Boolean)[0];
+        var amount = instruction ? pillCount(instruction) : null;
+        if (!instruction || !amount) {
+          appendPillboxNote(item, "Dose amount or timing is unclear. Check the prescription label or ask your pharmacist before filling this pillbox.");
+          list.appendChild(item);
+          return;
+        }
+        if (!amount.isPill) {
+          appendPillboxNote(item, "Dose is recorded as " + amount.text + ", not as pills. Check the prescription label before using a pillbox.");
+          list.appendChild(item);
+          return;
+        }
+
+        var slots = specifiedSlots(instruction);
+        if (slots.length) {
+          appendPillboxNote(item, "Place " + amount.text + " in the " + slots.join(" and ")
+            + " section" + (slots.length > 1 ? " at each scheduled time" : "") + " "
+            + scheduleDays(instruction) + ".");
+        } else if (isOnceDaily(instruction)) {
+          var preferenceKey = "pillboxx-slot-" + (request.id || index);
+          var savedSlot = localStorage.getItem(preferenceKey) || "";
+          if (savedSlot && !editingPreference[preferenceKey]) {
+            appendPillboxNote(item, "Place " + amount.text + " in the " + savedSlot + " section every day.");
+            var changeButton = document.createElement("button");
+            changeButton.type = "button";
+            changeButton.textContent = "Change preferred section";
+            changeButton.addEventListener("click", function () {
+              editingPreference[preferenceKey] = true;
+              showPillboxx(requests);
+            });
+            item.appendChild(changeButton);
+          } else {
+            var label = document.createElement("label");
+            label.setAttribute("for", "pillboxx-choice-" + index);
+            label.textContent = "Choose a daily section for " + medicationName(request);
+            var select = document.createElement("select");
+            select.id = "pillboxx-choice-" + index;
+            var prompt = document.createElement("option");
+            prompt.value = "";
+            prompt.textContent = "Choose a section";
+            select.appendChild(prompt);
+            ["Morning", "Noon", "Evening", "Bedtime"].forEach(function (slot) {
+              var option = document.createElement("option");
+              option.value = slot;
+              option.textContent = slot;
+              select.appendChild(option);
+            });
+            select.value = savedSlot;
+            select.addEventListener("change", function () {
+              if (["Morning", "Noon", "Evening", "Bedtime"].indexOf(select.value) !== -1) {
+                localStorage.setItem(preferenceKey, select.value);
+                delete editingPreference[preferenceKey];
+                showPillboxx(requests);
+              }
+            });
+            item.appendChild(document.createElement("br"));
+            item.appendChild(label);
+            item.appendChild(select);
+            if (savedSlot) {
+              var cancelButton = document.createElement("button");
+              cancelButton.type = "button";
+              cancelButton.textContent = "Cancel";
+              cancelButton.addEventListener("click", function () {
+                delete editingPreference[preferenceKey];
+                showPillboxx(requests);
+              });
+              item.appendChild(cancelButton);
+            }
+            appendPillboxNote(item, "Choose where to place " + amount.text + " each day.");
+          }
+        } else {
+          appendPillboxNote(item, "Dose timing is unclear. Check the prescription label or ask your pharmacist before filling this pillbox.");
+        }
+        list.appendChild(item);
+      });
+      getOtcItems().forEach(function (otc) {
+        var item = document.createElement("li");
+        var name = document.createElement("span");
+        name.className = "medication-name";
+        name.textContent = otc.name + (otc.strength ? " " + otc.strength : "");
+        item.appendChild(name);
+        var pillWord = Number(otc.pillCount) === 1 ? " pill" : " pills";
+        var dayText = otc.days.length === 7 ? "every day" : "on " + otc.days.join(", ");
+        var slotText = "the " + otc.slots.join(" and ") + " section" + (otc.slots.length > 1 ? "s" : "");
+        appendPillboxNote(item, "Place " + otc.pillCount + pillWord + " in " + slotText + " " + dayText + ".");
+        list.appendChild(item);
+      });
+    }
+
+    // This adds a readable placement note to one medicine; the student sees
+    // exactly how many pills to place or what needs checking.
+    function appendPillboxNote(item, text) {
+      var note = document.createElement("span");
+      note.className = "medication-detail";
+      note.textContent = text;
+      item.appendChild(note);
+    }
+
+    // This displays a readable sign-in or Patient-read error as text instead of
+    // a blank page; the student sees a prompt to sign in again.
+    function showPageError(error) {
+      document.getElementById("error").textContent =
+        "The patient record could not be opened. Please sign in again.";
+      document.getElementById("error").hidden = false;
+    }
+  </script>
+</body>
+</html>

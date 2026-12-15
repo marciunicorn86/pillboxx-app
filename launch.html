@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in | SMART Patient App</title>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17212b; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem); line-height: 1.65; }
+    main { max-width: 48rem; margin: 0 auto; padding: 1.5rem; background: #fff; border: 1px solid #c7d0da; border-radius: 0.5rem; }
+    h1 { margin-top: 0; font-size: clamp(2rem, 1.7rem + 1.4vw, 2.5rem); line-height: 1.2; }
+    :focus-visible { outline: 3px solid #174ea6; outline-offset: 3px; }
+    @media (max-width: 28rem) { main { padding: 1rem; } body { padding: 0.5rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Starting patient sign-in…</h1>
+    <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
+    <p id="error"></p>
+  </main>
+  <script>
+    // Patient standalone against the SMART Health IT R4 sandbox.
+    // The sandbox reads the "/sim/..." segment and shows a patient login
+    // because the launch type is patient-standalone (the 3 below).
+    // A different iss on the query string wins, so the SMART Launcher can
+    // still start this same page.
+    var launchOptions = [
+      3, "", "", "AUTO",
+      0, 0, 0,
+      "", "", "", "", "", "", "",
+      0, 1, ""
+    ];
+
+    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+      + "/fhir";
+
+    // authorize() redirects the browser. Code after it does not run
+    // unless the sandbox cannot be reached.
+    FHIR.oauth2.authorize({
+      // Public client. The sandbox does not require a registered secret.
+      clientId: "my_web_app",
+      // launch/patient asks the sandbox to pick the patient during sign-in.
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/MedicationRequest.read",
+      // Must be this app's index.html. fhir-client turns the relative URL
+      // into the full GitHub Pages URL before sending it.
+      redirectUri: "index.html",
+      iss: sandboxIss
+    }).catch(function (error) {
+      document.querySelector("h1").textContent = "Could not start sign-in";
+      document.getElementById("error").textContent = error.message || String(error);
+    });
+  </script>
+</body>
+</html>
