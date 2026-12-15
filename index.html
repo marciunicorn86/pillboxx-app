@@ -292,6 +292,7 @@
     // This maps MedicationRequest.status codes to patient-facing wording; the
     // student sees a readable prescription status instead of a raw code.
     function medicationStatusLabel(status) {
+      status = String(status || "unknown").trim().toLowerCase();
       var labels = {
         active: "Current",
         "on-hold": "On hold",
@@ -310,7 +311,7 @@
     // from MedicationRequest; the student sees plain-language labeled details.
     function medicationDetails(request) {
       var details = [];
-      if (request.status) details.push("Prescription status: " + medicationStatusLabel(request.status));
+      details.push("Prescription status: " + medicationStatusLabel(request.status || "unknown"));
       var instructions = (request.dosageInstruction || []).filter(Boolean);
       instructions.forEach(function (instruction) {
         var direction = instruction.text || "";
@@ -335,10 +336,15 @@
 
     // This reads each MedicationRequest's medication name and details and places
     // them in the labeled list; the student sees an empty state if there are none.
+    function shouldHidePrescription(request) {
+      var status = String(request && request.status || "").trim().toLowerCase();
+      return ["completed", "stopped", "ended", "cancelled", "entered-in-error"].indexOf(status) !== -1;
+    }
+
     function showMedications(requests) {
       medicationRequests = (requests || []).filter(function (request) {
-  return request && request.status !== "completed";
-});
+        return request && !shouldHidePrescription(request);
+      });
       var list = document.getElementById("medications");
       list.textContent = "";
       medicationRequests.forEach(function (request) {
@@ -732,16 +738,24 @@
     function showPillboxx(requests) {
       var list = document.getElementById("pillboxx-list");
       list.textContent = "";
-      requests.forEach(function (request, index) {
+      var visibleRequests = (requests || []).filter(function (request) {
+        return request && !shouldHidePrescription(request);
+      });
+      visibleRequests.forEach(function (request, index) {
         var item = document.createElement("li");
         var name = document.createElement("span");
         name.className = "medication-name";
         name.textContent = medicationName(request);
         item.appendChild(name);
 
-        if (request.status && request.status !== "active") {
-          appendPillboxNote(item, "Prescription is " + medicationStatusLabel(request.status).toLowerCase()
-            + "; check with your prescriber before adding it to the pillbox.");
+        var status = String(request.status || "unknown").trim().toLowerCase();
+        if (status === "on-hold") {
+          appendPillboxNote(item, "DO NOT USE UNTIL YOU CHECK WITH YOUR PROVIDER.");
+          list.appendChild(item);
+          return;
+        }
+        if (status !== "active") {
+          appendPillboxNote(item, "Prescription status: " + medicationStatusLabel(status));
           list.appendChild(item);
           return;
         }
