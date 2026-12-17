@@ -1,8 +1,11 @@
+// A browser Origin is the site that opened this request. Only this app origin is
+// allowed by default; set ALLOWED_ORIGIN in Worker settings when the site changes.
 const DEFAULT_APP_ORIGIN = "https://marciunicorn86.github.io";
+// This external catalog accepts a UPC and returns possible product information.
 const UPC_LOOKUP_URL = "https://api.upcitemdb.com/prod/trial/lookup";
 
-// This sends a small JSON response and browser permission headers; the patient
-// sees either a product candidate or a plain lookup error in the app.
+// Return JSON plus CORS headers. CORS is the browser rule that lets the configured
+// app origin read this Worker's response; other websites should not be allowed.
 function jsonResponse(body, status, origin) {
   const headers = {"content-type": "application/json; charset=utf-8"};
   if (origin) {
@@ -16,8 +19,8 @@ function jsonResponse(body, status, origin) {
 }
 
 export default {
-  // This accepts one UPC lookup, reads candidate product names from UPCitemdb,
-  // and returns candidates for the patient to compare against the package.
+  // Cloudflare calls fetch for each request. Handle the health check, browser
+  // preflight, and UPC lookup here, then return only candidates for the app to show.
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
