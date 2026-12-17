@@ -22,11 +22,10 @@
     <p id="error"></p>
   </main>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
+    // SMART is the sign-in handshake that gives this app permission to read health
+    // records. By default, start a patient-only test session in the SMART Health IT
+    // sandbox (FHIR version R4). Its /sim/ URL selects that test flow. If a SMART
+    // launcher supplies iss (the FHIR server address), use it so this page works there too.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
@@ -38,15 +37,18 @@
       + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
       + "/fhir";
 
-    // authorize() redirects the browser. Code after it does not run
-    // unless the sandbox cannot be reached.
+    // authorize() starts sign-in by navigating to the selected FHIR server. After
+    // approval, the browser returns to index.html, so this page normally stops here.
     FHIR.oauth2.authorize({
-      // Public client. The sandbox does not require a registered secret.
+      // A browser app is a public client: its code is visible to visitors, so it
+      // cannot safely keep a secret. The sandbox accepts this demo client id.
       clientId: "my_web_app",
-      // launch/patient asks the sandbox to pick the patient during sign-in.
+      // launch/patient asks the server to include the selected patient's context.
+      // The remaining scopes request sign-in identity and read-only patient and
+      // prescription access; no write permission is requested.
       scope: "launch/patient openid fhirUser patient/Patient.read patient/MedicationRequest.read",
-      // Must be this app's index.html. fhir-client turns the relative URL
-      // into the full GitHub Pages URL before sending it.
+      // After sign-in, return to this app's index.html. A relative path works on
+      // GitHub Pages and when the app is hosted at another base URL.
       redirectUri: "index.html",
       iss: sandboxIss
     }).catch(function (error) {
