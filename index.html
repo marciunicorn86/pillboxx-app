@@ -141,12 +141,15 @@
     var labelCameraStream = null;
     var scanTimer = null;
     var scanInProgress = false;
+    // Optional product search runs through the Cloudflare Worker.
+    // Keep the URL empty to disable catalog lookup; manual UPC entry still works.
     var productCandidates = [];
-    // Set this to the deployed lookup Worker URL after deploying upc-lookup-worker.js.
+    // After deployment, set this to the Worker's /lookup URL.
     var UPC_LOOKUP_ENDPOINT = "";
 
-    // The ready client supplies the signed-in patient id; this reads that Patient,
-    // then requests only MedicationRequest records for the same patient.
+    // FHIR is the health-data format used by the sandbox. A Patient is the person's
+    // record; a MedicationRequest is one prescription record. The SMART client becomes
+    // ready after sign-in, and its patient id scopes the search to that person.
     FHIR.oauth2.ready().then(loadRecord).catch(function (error) {
       if (cameBackFromAuth) showPageError(error);
     });
@@ -177,8 +180,8 @@
       document.getElementById("otc-toggle").setAttribute("aria-expanded", "false");
     });
 
-    // This reads Patient identity first, then shows medication requests or a plain
-    // language search error while keeping the identity visible.
+    // Load the person's identity before prescriptions. If the medication search fails,
+    // keep the identity visible and show an error beside the list.
     function loadRecord(client) {
       return client.patient.read().then(function (patient) {
         showIdentity(patient);
@@ -198,8 +201,8 @@
       }).catch(function (error) { showPageError(error); });
     }
 
-    // This requests MedicationRequest resources for the authorized patient id
-    // and reads matching resources from the FHIR search Bundle.
+    // Ask the FHIR server for this patient's prescription records. It returns a Bundle,
+    // a container that holds matching records and possible paging details.
     function searchMedications(client, patientId) {
       var query = "MedicationRequest?patient=" + encodeURIComponent(patientId)
         + "&_sort=-authoredon&_count=100";
@@ -209,8 +212,8 @@
       });
     }
 
-    // This reads MedicationRequest ids and this patient's saved id list; the
-    // student sees new records labeled after the first successful sign-in.
+    // Compare prescription record ids with the list saved after the previous successful
+    // search. A new id marks a new record, not proof the medicine itself is new.
     function identifyNewMedicationRequests(requests, patientId) {
       var key = "break-app-seen-medication-requests-v1-" + encodeURIComponent(patientId);
       var previousIds = null;
@@ -236,12 +239,13 @@
       try {
         localStorage.setItem(key, JSON.stringify(currentIds));
       } catch (error) {
-        // Keep the medication list usable if this browser blocks local storage.
+        // Some privacy settings block browser storage. In that case, continue without
+        // remembering which prescription records were seen on the previous visit.
       }
     }
 
-    // This reads Patient name and birthDate defensively and calculates
-    // age when possible; the student sees patient identity above medications.
+    // Show the name and birth date from the FHIR Patient record. Test data may omit
+    // either field, so the display uses safe fallbacks.
     function showIdentity(patient) {
       var birthDate = patient.birthDate || "";
       document.getElementById("identity").textContent = [
@@ -249,8 +253,8 @@
       ].join(" · ");
     }
 
-    // This formats the Patient name list without assuming a first name or given
-    // array exists; the student sees a fallback when the sandbox has no name.
+    // FHIR names can have several forms and may omit a given name. Join the parts
+    // that exist, and use a clear fallback when no name was supplied.
     function formatName(names) {
       var list = Array.isArray(names) ? names : [];
       var name = list.filter(function (item) { return item && item.use === "official"; })[0]
@@ -261,8 +265,8 @@
       return (given + " " + (name.family || "")).trim() || "Name not recorded";
     }
 
-    // This derives age from Patient.birthDate; the student sees a clear fallback
-    // if the sandbox patient has no recorded birth date.
+    // Calculate age from the birth date, adjusting for whether the birthday has
+    // happened this year. If there is no usable date, say age is unavailable.
     function formatAge(birthDate) {
       if (!birthDate) return "Age not recorded";
       var parts = birthDate.split("-").map(Number);
@@ -276,8 +280,8 @@
       return age + " years";
     }
 
-    // This reads medicationCodeableConcept or medicationReference.display from
-    // a MedicationRequest; the student sees a readable drug name or fallback.
+    // FHIR can store a medicine name directly or point to a separate medicine record.
+    // Check both formats so the page can show a useful name either way.
     function medicationName(request) {
       var concept = request.medicationCodeableConcept;
       if (concept) {
@@ -289,8 +293,8 @@
         || "Medication name not recorded";
     }
 
-    // This maps MedicationRequest.status codes to patient-facing wording; the
-    // student sees a readable prescription status instead of a raw code.
+    // Translate FHIR's short status codes into readable wording. The status describes
+    // the prescription record, not whether anyone has taken a dose.
     function medicationStatusLabel(status) {
       status = String(status || "unknown").trim().toLowerCase();
       var labels = {
@@ -307,8 +311,8 @@
       return labels[status] || "Status unavailable";
     }
 
-    // This reads dosageInstruction, status, authoredOn, and requester.display
-    // from MedicationRequest; the student sees plain-language labeled details.
+    // Gather useful prescription details: directions, status, date written, and
+    // prescriber. These fields are optional because some records leave them out.
     function medicationDetails(request) {
       var details = [];
       details.push("Prescription status: " + medicationStatusLabel(request.status || "unknown"));
@@ -334,8 +338,8 @@
       return details;
     }
 
-    // This reads each MedicationRequest's medication name and details and places
-    // them in the labeled list; the student sees an empty state if there are none.
+    // Build a readable card for each prescription. The helper functions translate
+    // FHIR fields into labels; the page handles an empty list separately.
     function shouldHidePrescription(request) {
       var status = String(request && request.status || "").trim().toLowerCase();
       return ["completed", "stopped", "ended", "cancelled", "entered-in-error"].indexOf(status) !== -1;
@@ -385,8 +389,8 @@
       showPillboxx(medicationRequests);
     }
 
-    // This reads the saved OTC list from this browser; the student sees personal
-    // entries alongside prescriptions without sending them to the FHIR server.
+    // OTC means bought without a prescription. These entries stay in this browser's
+    // local storage and are not sent to the health-data server.
     function getOtcItems() {
       try {
         var items = JSON.parse(localStorage.getItem(otcStorageKey) || "[]");
@@ -396,8 +400,8 @@
       }
     }
 
-    // This creates a labeled detail line for either a prescription or OTC item;
-    // the student sees product details as readable text.
+    // Add a label and value as text to a medicine card. Text nodes prevent entered
+    // product names from being interpreted as page markup.
     function appendMedicationDetail(item, text) {
       var detail = document.createElement("span");
       detail.className = "medication-detail";
@@ -405,8 +409,8 @@
       item.appendChild(detail);
     }
 
-    // This reads the UPC from the video stream when browser camera and barcode
-    // detection are supported; the student sees the code filled into the form.
+    // Ask the browser's barcode detector to look for a UPC in camera frames. This
+    // works only if the browser supports barcode detection and camera access.
     async function startBarcodeScan() {
       stopLabelCamera();
       var status = document.getElementById("scan-status");
@@ -458,8 +462,8 @@
       }
     }
 
-    // This requests the rear-facing camera after the patient activates it; the
-    // student sees a live prescription-label preview without a captured photo.
+    // Start a rear-camera preview only after the person presses the camera control.
+    // The video stays local; this code does not take or upload a photo.
     async function startLabelCamera() {
       var status = document.getElementById("label-camera-status");
       stopLabelCamera();
@@ -488,8 +492,8 @@
       }
     }
 
-    // This stops the prescription-label camera stream; the student sees the
-    // preview close and the browser camera indicator turn off.
+    // Stop every active camera track and hide the preview. This tells the browser
+    // that the page has finished using the camera.
     function stopLabelCamera() {
       if (labelCameraStream) labelCameraStream.getTracks().forEach(function (track) { track.stop(); });
       labelCameraStream = null;
@@ -507,16 +511,16 @@
       if (stopButton) stopButton.hidden = true;
     }
 
-    // This reads the magnification slider and scales the live preview; the
-    // student sees a larger cropped view of the bottle label.
+    // Digital zoom enlarges a crop of the preview; it does not add camera detail.
+    // Read the slider value whenever it changes.
     function updateLabelZoom() {
       var zoom = document.getElementById("label-zoom").value;
       document.getElementById("label-camera-video").style.transform = "scale(" + zoom + ")";
       document.getElementById("label-zoom-value").textContent = zoom + "×";
     }
 
-    // This places a scanned barcode in the UPC field; the student sees a prompt
-    // to confirm the product name and directions from its package.
+    // Put the detected UPC in the form and start a lookup. A barcode match is only
+    // a possible product name, so check the package label.
     function handleScannedBarcode(value) {
       var code = String(value || "").replace(/\D/g, "");
       document.getElementById("otc-upc").value = code;
@@ -526,8 +530,8 @@
       if (code) lookupProductByUpc();
     }
 
-    // This sends only the UPC to the configured lookup Worker and reads its
-    // product candidates; the student sees matches to compare with the package.
+    // Send the UPC, not the patient's medication list, to the optional Worker. It
+    // returns possible catalog matches; never use a match as dosing instructions.
     async function lookupProductByUpc() {
       var status = document.getElementById("lookup-status");
       var code = document.getElementById("otc-upc").value.trim();
@@ -574,8 +578,8 @@
       }
     }
 
-    // This reads the selected catalog title and brand into the name field; the
-    // student sees a candidate name to verify and can still edit it.
+    // Copy the selected catalog title and brand into the editable name field.
+    // Catalog data may be wrong or incomplete, so compare it with the package.
     function useSelectedProductMatch() {
       var select = document.getElementById("otc-match");
       var item = productCandidates[Number(select.value)];
@@ -585,8 +589,8 @@
         "Candidate copied. Check the product name and strength against the package.";
     }
 
-    // This stops the camera stream after scanning or canceling; the student sees
-    // the page camera view close and the camera indicator turn off.
+    // Stop the barcode camera after success or cancellation so no video keeps
+    // running in the background.
     function stopBarcodeScan() {
       if (scanTimer) window.clearInterval(scanTimer);
       scanTimer = null;
@@ -603,8 +607,8 @@
       if (stopButton) stopButton.hidden = true;
     }
 
-    // This reads the patient's entered product, directions, pill count, selected
-    // days and slots; the student sees the OTC item saved only in this browser.
+    // Save the checked product name, label directions, pill count, days, and times
+    // in this browser. These personal notes are not sent to FHIR.
     function saveOtcMedication() {
       var error = document.getElementById("otc-error");
       var barcode = document.getElementById("otc-upc").value.trim();
@@ -665,8 +669,8 @@
       showMedications(medicationRequests);
     }
 
-    // This reads a MedicationRequest's dosage quantity or directions to find
-    // how many pills the student should see for one scheduled dose.
+    // Estimate pills per dose from a structured quantity or clear direction wording.
+    // If neither is understandable, the placement note should ask the person to check.
     function pillCount(instruction) {
       var dose = (instruction.doseAndRate || []).filter(function (item) {
         return item.doseQuantity && item.doseQuantity.value != null;
@@ -690,8 +694,8 @@
       return null;
     }
 
-    // This reads timing.repeat.timeOfDay and dosage text for named pillbox times;
-    // the student sees a slot only when the prescription gives a usable time.
+    // Use an explicit prescription time when available. Map only times this app
+    // recognizes to a pillbox section; do not guess a missing time.
     function specifiedSlots(instruction) {
       var timing = instruction.timing && instruction.timing.repeat;
       var times = (timing && timing.timeOfDay || []).join(" ");
@@ -704,8 +708,8 @@
       return slots.filter(function (slot, index) { return slots.indexOf(slot) === index; });
     }
 
-    // This reads timing.repeat or dosage text to identify a once-daily schedule;
-    // the student is asked for a preferred section if no time is prescribed.
+    // Once a day does not say what time of day. If the record gives no time, ask
+    // the person to choose a pillbox section instead of guessing.
     function isOnceDaily(instruction) {
       var repeat = instruction.timing && instruction.timing.repeat;
       if (repeat && Number(repeat.frequency) === 1 && Number(repeat.period || 1) === 1
@@ -713,8 +717,8 @@
       return /\b(daily|every day|each day|once a day|once daily)\b/i.test(instruction.text || "");
     }
 
-    // This reads timing.repeat.period and dayOfWeek, plus daily wording, to show
-    // which days apply; the student sees every day or the listed weekdays.
+    // Convert the repeat pattern into weekday labels. If the record does not clearly
+    // state which days apply, do not invent a schedule.
     function scheduleDays(instruction) {
       var repeat = instruction.timing && instruction.timing.repeat;
       var dayNames = {mon:"Monday", tue:"Tuesday", wed:"Wednesday", thu:"Thursday", fri:"Friday", sat:"Saturday", sun:"Sunday"};
@@ -733,8 +737,8 @@
       return "the days listed on the prescription";
     }
 
-    // This reads each active MedicationRequest's dose and timing, then asks for
-    // a daily slot preference when needed; the student sees placement directions.
+    // Turn active prescription records into pillbox placement notes. These are
+    // organization aids; flag uncertain dose or timing details for the person to check.
     function showPillboxx(requests) {
       var list = document.getElementById("pillboxx-list");
       list.textContent = "";
@@ -849,8 +853,8 @@
       });
     }
 
-    // This adds a readable placement note to one medicine; the student sees
-    // exactly how many pills to place or what needs checking.
+    // Add one medicine's placement instructions to its card, including any missing
+    // detail that needs checking. Never turn uncertain directions into a guess.
     function appendPillboxNote(item, text) {
       var note = document.createElement("span");
       note.className = "medication-detail";
@@ -858,8 +862,8 @@
       item.appendChild(note);
     }
 
-    // This displays a readable sign-in or Patient-read error as text instead of
-    // a blank page; the student sees a prompt to sign in again.
+    // Show a useful message when sign-in or the Patient record could not be loaded.
+    // Keep the failure visible so the page does not appear blank.
     function showPageError(error) {
       document.getElementById("error").textContent =
         "The patient record could not be opened. Please sign in again.";
