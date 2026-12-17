@@ -1,3 +1,7 @@
+// Small offline test harness: load the page's JavaScript without a real browser
+// or health server, then provide simple stand-ins for the browser and SMART client.
+// Offline test harness: load the page script without a real browser or health server.
+// Simple stand-ins below imitate only the browser and SMART features the app uses.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
@@ -5,6 +9,10 @@ const html = fs.readFileSync('index.html', 'utf8');
 const inline = html.match(/<script>\s*([\s\S]*?)<\/script>/i);
 assert.ok(inline, 'inline app script exists');
 
+// The app only needs these few DOM methods in its tests. This stand-in stores
+// visible text and child elements so assertions can inspect what the page rendered.
+// The app needs only a few DOM methods in these tests. This stand-in stores visible
+// text and child elements so the checks can inspect what the page rendered.
 function element(id = '') {
   return {
     id, hidden: false, className: '', children: [], _text: '', handler: null, style: {},
@@ -19,6 +27,10 @@ function element(id = '') {
   };
 }
 
+// Run one simulated page load. The fake client returns one Patient and either a
+// medication search Bundle or an error; preferences mimic this browser's storage.
+// Simulate one page load. The fake client returns a Patient and either prescription
+// results or an error; preferences represent this browser's saved local storage.
 async function runCase(bundle, shouldFail = false, patient = null, preferences = {}) {
   const elements = new Map(['signed-out','record','identity','loading','medication-error','empty-state','medications','sign-out','error'].map((id) => [id, element(id)]));
   ['record','medication-error','empty-state','error'].forEach((id) => { elements.get(id).hidden = true; });
@@ -68,6 +80,7 @@ async function runCase(bundle, shouldFail = false, patient = null, preferences =
 }
 
 (async () => {
+  // First check a normal response containing an active and a completed prescription.
   const sample = {resourceType:'Bundle',entry:[
     {resource:{resourceType:'MedicationRequest',id:'request-inhaler',status:'active',authoredOn:'2026-12-01',medicationCodeableConcept:{text:'Sample inhaler'},requester:{display:'Dr. Example'},dosageInstruction:[{text:'Use one puff as needed'}]}},
     {resource:{resourceType:'MedicationRequest',id:'request-tablet',status:'completed',medicationReference:{display:'Sample tablet'}}}
@@ -85,6 +98,8 @@ async function runCase(bundle, shouldFail = false, patient = null, preferences =
   assert.equal(data.elements.get('medications').children[0].className, '');
   console.log('PASS medication data and identity');
 
+  // Reuse the saved ids to model a later visit where one additional record appears.
+  // Reuse saved ids to simulate a later visit where one additional record appears.
   const nextVisitBundle = {resourceType:'Bundle',entry:[...sample.entry,
     {resource:{resourceType:'MedicationRequest',id:'request-new',status:'active',medicationCodeableConcept:{text:'New prescription'}}}
   ]};
