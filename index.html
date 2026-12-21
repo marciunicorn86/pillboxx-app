@@ -734,9 +734,9 @@
         if (frequency >= 1 && frequency <= 4 && Math.floor(frequency) === frequency) return frequency;
       }
       var text = directionText(instruction).toLowerCase();
-      if (/\b(twice|two times|2 times|2x|bid)\s*(?:a|per)?\s*day\b|\btwice daily\b/.test(text)) return 2;
-      if (/\b(three times|3 times|3x|tid)\s*(?:a|per)?\s*day\b|\bthree times daily\b/.test(text)) return 3;
-      if (/\b(four times|4 times|4x|qid)\s*(?:a|per)?\s*day\b|\bfour times daily\b/.test(text)) return 4;
+      if (/\bbid\b|\b(twice|two times|2 times|2x)\s*(?:a|per)?\s*day\b|\b(twice|2x) daily\b/.test(text)) return 2;
+      if (/\btid\b|\b(three times|3 times|3x)\s*(?:a|per)?\s*day\b|\b(three times|3x) daily\b/.test(text)) return 3;
+      if (/\bqid\b|\b(four times|4 times|4x)\s*(?:a|per)?\s*day\b|\b(four times|4x) daily\b/.test(text)) return 4;
       if (/\b(once|one)\s*(?:a|per)\s*day\b|\bonce daily\b|\bdaily\b/.test(text)) return 1;
       return null;
     }
