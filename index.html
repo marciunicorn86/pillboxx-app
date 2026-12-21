@@ -705,27 +705,46 @@
       return null;
     }
 
-    // Use an explicit prescription time when available. Map only times this app
-    // recognizes to a pillbox section; do not guess a missing time.
+    // Read wording from both the free-text directions and FHIR's coded timing
+    // summary. Only map a section when a specific time is actually named.
+    function directionText(instruction) {
+      var timing = instruction.timing || {};
+      var codedText = timing.code && timing.code.text || "";
+      return (instruction.text || "") + " " + codedText;
+    }
+
     function specifiedSlots(instruction) {
       var timing = instruction.timing && instruction.timing.repeat;
-      var times = (timing && timing.timeOfDay || []).join(" ");
-      var text = (instruction.text || "") + " " + times;
+      var text = directionText(instruction) + " " + ((timing && timing.timeOfDay) || []).join(" ");
       var slots = [];
-      if (/morning/i.test(text)) slots.push("Morning");
-      if (/\b(noon|midday|lunch)\b/i.test(text)) slots.push("Noon");
-      if (/\b(evening|dinner)\b/i.test(text)) slots.push("Evening");
-      if (/\b(bedtime|at night|nightly)\b/i.test(text)) slots.push("Bedtime");
+      if (/\\b(morning|breakfast)\\b/i.test(text)) slots.push("Morning");
+      if (/\\b(noon|midday|lunch)\\b/i.test(text)) slots.push("Noon");
+      if (/\\b(evening|dinner)\\b/i.test(text)) slots.push("Evening");
+      if (/\\b(bedtime|at night|nightly)\\b/i.test(text)) slots.push("Bedtime");
       return slots.filter(function (slot, index) { return slots.indexOf(slot) === index; });
     }
 
-    // Once a day does not say what time of day. If the record gives no time, ask
-    // the person to choose a pillbox section instead of guessing.
-    function isOnceDaily(instruction) {
+    // Return a daily frequency only when the record clearly says one to four
+    // times per day. Other schedules need a person to check the prescription.
+    function dailyFrequency(instruction) {
       var repeat = instruction.timing && instruction.timing.repeat;
-      if (repeat && Number(repeat.frequency) === 1 && Number(repeat.period || 1) === 1
-        && /^(d|day|days)$/i.test(repeat.periodUnit || "d")) return true;
-      return /\b(daily|every day|each day|once a day|once daily)\b/i.test(instruction.text || "");
+      if (repeat && Number(repeat.period || 1) === 1
+        && /^(d|day|days)$/i.test(repeat.periodUnit || "d")) {
+        var frequency = Number(repeat.frequency);
+        if (frequency >= 1 && frequency <= 4 && Math.floor(frequency) === frequency) return frequency;
+      }
+      var text = directionText(instruction).toLowerCase();
+      if (/\\b(twice|two times|2 times|2x|bid)\\s*(?:a|per)?\\s*day\\b|\\btwice daily\\b/.test(text)) return 2;
+      if (/\\b(three times|3 times|3x|tid)\\s*(?:a|per)?\\s*day\\b|\\bthree times daily\\b/.test(text)) return 3;
+      if (/\\b(four times|4 times|4x|qid)\\s*(?:a|per)?\\s*day\\b|\\bfour times daily\\b/.test(text)) return 4;
+      if (/\\b(once|one)\\s*(?:a|per)\\s*day\\b|\\bonce daily\\b|\\bdaily\\b/.test(text)) return 1;
+      return null;
+    }
+
+    // "With meals" tells us to take the medicine with food, but it does not name
+    // which meals. Ask the patient to choose sections instead of guessing.
+    function saysWithMeals(instruction) {
+      return /\\bwith (?:a )?meals?\\b|\\bwith food\\b/i.test(directionText(instruction));
     }
 
     // Convert the repeat pattern into weekday labels. If the record does not clearly
@@ -748,8 +767,8 @@
       return "the days listed on the prescription";
     }
 
-    // Turn active prescription records into pillbox placement notes. These are
-    // organization aids; flag uncertain dose or timing details for the person to check.
+    // Turn active prescription records into pillbox placement notes. For daily
+    // schedules with missing times, ask the patient to choose distinct sections.
     function showPillboxx(requests) {
       var list = document.getElementById("pillboxx-list");
       list.textContent = "";
@@ -788,63 +807,13 @@
           return;
         }
 
+        var frequency = dailyFrequency(instruction);
         var slots = specifiedSlots(instruction);
-        if (slots.length) {
+        if (frequency && slots.length === frequency) {
           appendPillboxNote(item, "Place " + amount.text + " in the " + slots.join(" and ")
-            + " section" + (slots.length > 1 ? " at each scheduled time" : "") + " "
-            + scheduleDays(instruction) + ".");
-        } else if (isOnceDaily(instruction)) {
-          var preferenceKey = "pillboxx-slot-" + (request.id || index);
-          var savedSlot = localStorage.getItem(preferenceKey) || "";
-          if (savedSlot && !editingPreference[preferenceKey]) {
-            appendPillboxNote(item, "Place " + amount.text + " in the " + savedSlot + " section every day.");
-            var changeButton = document.createElement("button");
-            changeButton.type = "button";
-            changeButton.textContent = "Change preferred section";
-            changeButton.addEventListener("click", function () {
-              editingPreference[preferenceKey] = true;
-              showPillboxx(requests);
-            });
-            item.appendChild(changeButton);
-          } else {
-            var label = document.createElement("label");
-            label.setAttribute("for", "pillboxx-choice-" + index);
-            label.textContent = "Choose a daily section for " + medicationName(request);
-            var select = document.createElement("select");
-            select.id = "pillboxx-choice-" + index;
-            var prompt = document.createElement("option");
-            prompt.value = "";
-            prompt.textContent = "Choose a section";
-            select.appendChild(prompt);
-            ["Morning", "Noon", "Evening", "Bedtime"].forEach(function (slot) {
-              var option = document.createElement("option");
-              option.value = slot;
-              option.textContent = slot;
-              select.appendChild(option);
-            });
-            select.value = savedSlot;
-            select.addEventListener("change", function () {
-              if (["Morning", "Noon", "Evening", "Bedtime"].indexOf(select.value) !== -1) {
-                localStorage.setItem(preferenceKey, select.value);
-                delete editingPreference[preferenceKey];
-                showPillboxx(requests);
-              }
-            });
-            item.appendChild(document.createElement("br"));
-            item.appendChild(label);
-            item.appendChild(select);
-            if (savedSlot) {
-              var cancelButton = document.createElement("button");
-              cancelButton.type = "button";
-              cancelButton.textContent = "Cancel";
-              cancelButton.addEventListener("click", function () {
-                delete editingPreference[preferenceKey];
-                showPillboxx(requests);
-              });
-              item.appendChild(cancelButton);
-            }
-            appendPillboxNote(item, "Choose where to place " + amount.text + " each day.");
-          }
+            + " sections " + scheduleDays(instruction) + ".");
+        } else if (frequency) {
+          showDailySectionPreference(item, request, index, instruction, amount, frequency, requests);
         } else {
           appendPillboxNote(item, "Dose timing is unclear. Check the prescription label or ask your pharmacist before filling this pillbox.");
         }
@@ -862,6 +831,114 @@
         appendPillboxNote(item, "Place " + otc.pillCount + pillWord + " in " + slotText + " " + dayText + ".");
         list.appendChild(item);
       });
+    }
+
+    // Save or change a patient's choice of one to four distinct sections for a
+    // daily prescription. This preference stays on the same device after sign-out.
+    function showDailySectionPreference(item, request, index, instruction, amount, frequency, requests) {
+      var preferenceKey = "pillboxx-slots-" + (request.id || index);
+      var savedSlots = [];
+      try {
+        var saved = JSON.parse(localStorage.getItem(preferenceKey) || "[]");
+        if (Array.isArray(saved)) savedSlots = saved.filter(function (slot) {
+          return ["Morning", "Noon", "Evening", "Bedtime"].indexOf(slot) !== -1;
+        });
+      } catch (error) {
+        savedSlots = [];
+      }
+      // Preserve a previously chosen once-daily preference made by older app code.
+      if (frequency === 1 && !savedSlots.length) {
+        var oldSlot = localStorage.getItem("pillboxx-slot-" + (request.id || index));
+        if (oldSlot && ["Morning", "Noon", "Evening", "Bedtime"].indexOf(oldSlot) !== -1) {
+          savedSlots = [oldSlot];
+        }
+      }
+      savedSlots = savedSlots.slice(0, frequency);
+      var isEditing = Boolean(editingPreference[preferenceKey]);
+      var mealNote = saysWithMeals(instruction);
+      var dayText = scheduleDays(instruction);
+
+      if (savedSlots.length === frequency && !isEditing) {
+        appendPillboxNote(item, "Place " + amount.text + " in the " + savedSlots.join(" and ")
+          + " sections " + dayText + ".");
+        var changeButton = document.createElement("button");
+        changeButton.type = "button";
+        changeButton.textContent = "Change preferred sections";
+        changeButton.addEventListener("click", function () {
+          editingPreference[preferenceKey] = true;
+          showPillboxx(requests);
+        });
+        item.appendChild(changeButton);
+        return;
+      }
+
+      var prompt = mealNote
+        ? "These directions say to take it with meals. Choose the " + frequency
+          + " pillbox sections that match the meals when you take it."
+        : "These directions say " + frequency + " time" + (frequency === 1 ? "" : "s")
+          + " a day but do not name every time. Choose " + frequency + " pillbox sections.";
+      appendPillboxNote(item, prompt);
+
+      var fieldset = document.createElement("fieldset");
+      var legend = document.createElement("legend");
+      legend.textContent = "Choose " + frequency + " distinct section" + (frequency === 1 ? "" : "s");
+      fieldset.appendChild(legend);
+      var chosen = savedSlots.slice();
+      ["Morning", "Noon", "Evening", "Bedtime"].forEach(function (slot) {
+        var label = document.createElement("label");
+        label.style.display = "inline-flex";
+        label.style.alignItems = "center";
+        label.style.gap = "0.4rem";
+        label.style.marginRight = "0.75rem";
+        var checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = slot;
+        checkbox.checked = chosen.indexOf(slot) !== -1;
+        checkbox.addEventListener("change", function () {
+          if (checkbox.checked && chosen.indexOf(slot) === -1) chosen.push(slot);
+          if (!checkbox.checked) chosen = chosen.filter(function (value) { return value !== slot; });
+          saveButton.disabled = chosen.length !== frequency;
+          feedback.textContent = chosen.length === frequency
+            ? "Your selection is ready to save."
+            : "Choose " + frequency + " distinct sections (" + chosen.length + " selected).";
+        });
+        label.appendChild(checkbox);
+        label.appendChild(document.createTextNode(slot));
+        fieldset.appendChild(label);
+      });
+      item.appendChild(fieldset);
+
+      var feedback = document.createElement("span");
+      feedback.className = "medication-detail";
+      feedback.setAttribute("role", "status");
+      feedback.textContent = "Choose " + frequency + " distinct sections (" + chosen.length + " selected).";
+      item.appendChild(feedback);
+      var saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.textContent = "Save preferred sections";
+      saveButton.disabled = chosen.length !== frequency;
+      saveButton.addEventListener("click", function () {
+        if (chosen.length !== frequency) return;
+        try {
+          localStorage.setItem(preferenceKey, JSON.stringify(chosen));
+          if (frequency === 1) localStorage.setItem("pillboxx-slot-" + (request.id || index), chosen[0]);
+          delete editingPreference[preferenceKey];
+          showPillboxx(requests);
+        } catch (error) {
+          feedback.textContent = "Could not save this preference on the device.";
+        }
+      });
+      item.appendChild(saveButton);
+      if (savedSlots.length) {
+        var cancelButton = document.createElement("button");
+        cancelButton.type = "button";
+        cancelButton.textContent = "Cancel";
+        cancelButton.addEventListener("click", function () {
+          delete editingPreference[preferenceKey];
+          showPillboxx(requests);
+        });
+        item.appendChild(cancelButton);
+      }
     }
 
     // Add one medicine's placement instructions to its card, including any missing
