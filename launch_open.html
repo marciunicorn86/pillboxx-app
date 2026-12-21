@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synthetic medication demo | Your Pillboxx</title>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17212b; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem); line-height: 1.65; }
+    main { max-width: 48rem; margin: 0 auto; padding: 1.5rem; background: #fff; border: 1px solid #c7d0da; border-radius: 0.5rem; }
+    h1 { margin-top: 0; font-size: clamp(2rem, 1.7rem + 1.4vw, 2.5rem); line-height: 1.2; }
+    a, button { font: inherit; }
+    :focus-visible { outline: 3px solid #174ea6; outline-offset: 3px; }
+    @media (max-width: 28rem) { main { padding: 1rem; } body { padding: 0.5rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Opening synthetic patient record…</h1>
+    <p>This demo reads generated test data from a public FHIR server. It does not use real patient information or write anything to the server.</p>
+    <p id="error" role="alert"></p>
+    <p><a href="./">Back to Your Pillboxx</a></p>
+  </main>
+  <script>
+    // This is a fixed synthetic patient selected for the demo because the public
+    // test server returns several active medication requests for this record.
+    var demoPatientId = "9535d7d4-3398-488d-83ea-ff3b7a2eddbf";
+
+    // An open FHIR server does not sign users in. This test-only authorize call
+    // skips sign-in, points the app at the public R4 test server, and supplies
+    // the patient id so the existing index page can load that patient's record.
+    // The placeholder token is not a password or a real access credential.
+    FHIR.oauth2.authorize({
+      fhirServiceUrl: "https://r4.smarthealthit.org",
+      patientId: demoPatientId,
+      redirectUri: "index.html",
+      fakeTokenResponse: {access_token: "synthetic-demo-only"}
+    }).catch(function (error) {
+      document.querySelector("h1").textContent = "Could not open the synthetic demo";
+      document.getElementById("error").textContent = error.message || String(error);
+    });
+  </script>
+</body>
+</html>
