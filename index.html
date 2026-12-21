@@ -66,26 +66,6 @@
       <p id="medication-error" class="error" role="alert" hidden></p>
       <p id="empty-state" hidden>No prescription medications were returned by the sandbox.</p>
       <ul id="medications" class="medications" aria-label="Medications"></ul>
-      <p class="medication-legend"><strong>Legend:</strong> When the box is filled red, you reported that you are not taking this medicine. The report is saved on this device and has not been sent to your prescriber.</p>
-      <section aria-labelledby="medication-review-heading">
-        <h2 id="medication-review-heading">Medication review list</h2>
-        <p>OTC medicines and supplements you add, and prescriptions you report not taking, appear here for discussion with your prescriber. In this sandbox, nothing is sent to a clinic or added to your health record.</p>
-        <ul id="medication-review-list" class="medications" aria-label="Medication review list"></ul>
-        <p id="medication-review-empty">No medicines have been added to this review list yet.</p>
-        <p><button id="download-review-list" type="button">Download review list</button></p>
-        <p id="review-list-status" role="status" aria-live="polite"></p>
-      </section>
-      <section class="label-camera" aria-labelledby="label-camera-heading">
-        <h2 id="label-camera-heading">Read a prescription bottle</h2>
-        <p>Use a magnified live camera view to read the printed label. The app does not take, save, or send a photo. Zoom enlarges and crops the preview; clarity depends on your camera and lighting.</p>
-        <p class="label-camera-actions"><button id="label-camera-start" type="button">Turn on camera</button> <button id="label-camera-stop" type="button" hidden>Turn off camera</button></p>
-        <div id="label-camera-panel" hidden>
-          <div class="label-camera-frame"><video id="label-camera-video" autoplay muted playsinline aria-label="Live magnified view of a prescription bottle"></video></div>
-          <label for="label-zoom">Magnification: <output id="label-zoom-value" for="label-zoom" aria-live="polite">1×</output></label>
-          <input id="label-zoom" type="range" min="1" max="4" step="0.1" value="1">
-        </div>
-        <p id="label-camera-status" role="status" aria-live="polite"></p>
-      </section>
       <p><button id="otc-toggle" type="button" aria-expanded="false">Add an over-the-counter medication</button></p>
       <form id="otc-form" class="otc-form" aria-labelledby="otc-heading" hidden>
         <h3 id="otc-heading">Add an over-the-counter medication</h3>
@@ -135,6 +115,26 @@
           <button id="otc-cancel" type="button">Cancel</button>
         </div>
       </form>
+      <p class="medication-legend"><strong>Legend:</strong> When the box is filled red, you reported that you are not taking this medicine. The report is saved on this device and has not been sent to your prescriber.</p>
+      <section aria-labelledby="medication-review-heading">
+        <h2 id="medication-review-heading">Medication review list</h2>
+        <p>OTC medicines and supplements you add, and prescriptions you report not taking, appear here for discussion with your prescriber. In this sandbox, nothing is sent to a clinic or added to your health record.</p>
+        <ul id="medication-review-list" class="medications" aria-label="Medication review list"></ul>
+        <p id="medication-review-empty">No medicines have been added to this review list yet.</p>
+        <p><button id="download-review-list" type="button">Download review list</button></p>
+        <p id="review-list-status" role="status" aria-live="polite"></p>
+      </section>
+      <section class="label-camera" aria-labelledby="label-camera-heading">
+        <h2 id="label-camera-heading">Read a prescription bottle</h2>
+        <p>Use a magnified live camera view to read the printed label. The app does not take, save, or send a photo. Zoom enlarges and crops the preview; clarity depends on your camera and lighting.</p>
+        <p class="label-camera-actions"><button id="label-camera-start" type="button">Turn on camera</button> <button id="label-camera-stop" type="button" hidden>Turn off camera</button></p>
+        <div id="label-camera-panel" hidden>
+          <div class="label-camera-frame"><video id="label-camera-video" autoplay muted playsinline aria-label="Live magnified view of a prescription bottle"></video></div>
+          <label for="label-zoom">Magnification: <output id="label-zoom-value" for="label-zoom" aria-live="polite">1×</output></label>
+          <input id="label-zoom" type="range" min="1" max="4" step="0.1" value="1">
+        </div>
+        <p id="label-camera-status" role="status" aria-live="polite"></p>
+      </section>
       <section aria-labelledby="patient-instructions-heading">
         <h2 id="patient-instructions-heading">Patient instructions</h2>
         <ol>
