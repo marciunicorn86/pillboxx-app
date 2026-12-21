@@ -470,7 +470,8 @@
       var otc = getOtcItems();
       otc.forEach(function (entry) {
         var item = document.createElement("li");
-        item.textContent = (entry.name || "OTC medicine") + (entry.strength ? " " + entry.strength : "") + " — patient-entered; for prescriber review";
+        item.textContent = (entry.name || "OTC medicine") + (entry.strength ? " " + entry.strength : "") + " — patient-entered; for prescriber review"
+          + (isReportedNotTaking("otc:" + String(entry.id || "")) ? " · patient reports not taking" : "");
         appendMedicationDetail(item, "Product-label directions: " + (entry.directions || "not recorded"));
         list.appendChild(item);
       });
@@ -497,7 +498,9 @@
         "Generated: " + new Date().toLocaleString(), "", "OTC medicines and supplements (for prescriber review):"];
       otc.forEach(function (entry) {
         lines.push("- " + entry.name + (entry.strength ? " " + entry.strength : "")
-          + " | Label directions: " + (entry.directions || "not recorded") + " | Not yet reviewed or approved");
+          + " | Label directions: " + (entry.directions || "not recorded")
+          + " | Patient reports not taking: " + (isReportedNotTaking("otc:" + String(entry.id || "")) ? "yes" : "no")
+          + " | Not yet reviewed or approved");
       });
       lines.push("", "Prescription medicines the patient reports not taking:");
       reported.forEach(function (request) {
