@@ -4,7 +4,7 @@ A static, patient-facing SMART on FHIR R4 demonstration app. It is for patients 
 
 ## Reviewer launch instructions
 
-**Start URL:** https://marciunicorn86.github.io/pillboxx-app-sandbox/
+**Start URL:** https://marciunicorn86.github.io/pillboxx-app/
 
 Use the **Sign in with the SMART sandbox** link. This is the certification path. Do not use **Open synthetic medication preview (no SMART sign-in)** to assess SMART authorization: that separate preview reads an open server and deliberately skips authorization.
 
