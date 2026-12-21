@@ -19,6 +19,10 @@
     .medications li.new-medication { margin-top: 0.5rem; padding: 0.75rem; border: 2px solid #174ea6; border-radius: 0.35rem; }
     .new-medication-label { display: block; margin-bottom: 0.35rem; font-weight: 700; }
     .medication-name { font-weight: 700; }
+    .medication-heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+    .not-taking-toggle { display:inline-grid; place-items:center; flex:0 0 auto; width:2.25rem; height:2.25rem; min-height:2.25rem; padding:0; border:2px solid #a61b1b; border-radius:.25rem; color:#a61b1b; background:#fff; font-weight:800; line-height:1; }
+    .not-taking-toggle[aria-pressed="true"] { color:#fff; background:#a61b1b; }
+    .medication-legend { margin-top:1rem; padding:.75rem; border:1px solid #c7d0da; border-radius:.35rem; }
     .medication-detail { display: block; color: #3d4b59; }
     .label-camera { margin: 1rem 0; padding: 1rem; border: 1px solid #c7d0da; border-radius: 0.35rem; }
     .label-camera-actions button { min-height: 2.75rem; }
@@ -62,6 +66,15 @@
       <p id="medication-error" class="error" role="alert" hidden></p>
       <p id="empty-state" hidden>No prescription medications were returned by the sandbox.</p>
       <ul id="medications" class="medications" aria-label="Medications"></ul>
+      <p class="medication-legend"><strong>Legend:</strong> A red X in a box means you reported that you are not taking this medicine. The report is saved on this device and has not been sent to your prescriber.</p>
+      <section aria-labelledby="medication-review-heading">
+        <h2 id="medication-review-heading">Medication review list</h2>
+        <p>OTC medicines and supplements you add, and prescriptions you report not taking, appear here for discussion with your prescriber. In this sandbox, nothing is sent to a clinic or added to your health record.</p>
+        <ul id="medication-review-list" class="medications" aria-label="Medication review list"></ul>
+        <p id="medication-review-empty">No medicines have been added to this review list yet.</p>
+        <p><button id="download-review-list" type="button">Download review list</button></p>
+        <p id="review-list-status" role="status" aria-live="polite"></p>
+      </section>
       <section class="label-camera" aria-labelledby="label-camera-heading">
         <h2 id="label-camera-heading">Read a prescription bottle</h2>
         <p>Use a magnified live camera view to read the printed label. The app does not take, save, or send a photo. Zoom enlarges and crops the preview; clarity depends on your camera and lighting.</p>
@@ -147,6 +160,9 @@
     var editingPreference = {};
     var otcStorageKey = "break-app-otc-medications-v1";
     var medicationRequests = [];
+    var currentPatientId = "";
+    var currentPatientName = "Name not recorded";
+    var patientReportStorageKey = "pillboxx-patient-medication-reports-v1";
     var newMedicationIds = Object.create(null);
     var cameraStream = null;
     var labelCameraStream = null;
@@ -185,6 +201,7 @@
     document.getElementById("lookup-upc").addEventListener("click", lookupProductByUpc);
     document.getElementById("use-product-match").addEventListener("click", useSelectedProductMatch);
     document.getElementById("otc-save").addEventListener("click", saveOtcMedication);
+    document.getElementById("download-review-list").addEventListener("click", downloadReviewList);
     document.getElementById("otc-cancel").addEventListener("click", function () {
       stopBarcodeScan();
       document.getElementById("otc-form").hidden = true;
@@ -194,7 +211,9 @@
     // Load the person's identity before prescriptions. If the medication search fails,
     // keep the identity visible and show an error beside the list.
     function loadRecord(client) {
+      currentPatientId = String(client.patient.id || "");
       return client.patient.read().then(function (patient) {
+        currentPatientName = formatName(patient.name);
         showIdentity(patient);
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
@@ -371,10 +390,7 @@
           addedLabel.textContent = "Added since last sign-in";
           item.appendChild(addedLabel);
         }
-        var name = document.createElement("span");
-        name.className = "medication-name";
-        name.textContent = medicationName(request);
-        item.appendChild(name);
+        appendMedicationHeading(item, medicationName(request), "prescription:" + String(request.id || ""));
         medicationDetails(request).forEach(function (detail) {
           var detailNode = document.createElement("span");
           detailNode.className = "medication-detail";
@@ -386,10 +402,7 @@
       var otcItems = getOtcItems();
       otcItems.forEach(function (otc) {
         var item = document.createElement("li");
-        var name = document.createElement("span");
-        name.className = "medication-name";
-        name.textContent = otc.name + (otc.strength ? " " + otc.strength : "");
-        item.appendChild(name);
+        appendMedicationHeading(item, otc.name + (otc.strength ? " " + otc.strength : ""), "otc:" + String(otc.id || ""));
         appendMedicationDetail(item, "Added by you · saved on this device");
         if (otc.barcode) appendMedicationDetail(item, "UPC: " + otc.barcode);
         appendMedicationDetail(item, "Directions: " + otc.directions);
@@ -397,7 +410,108 @@
         list.appendChild(item);
       });
       document.getElementById("empty-state").hidden = medicationRequests.length > 0 || otcItems.length > 0;
+      renderMedicationReviewList();
       showPillboxx(medicationRequests);
+    }
+
+    // Keep patient reports separate from the status supplied by FHIR. This prototype
+    // saves the report in this browser; it does not update or transmit the chart.
+    function getPatientReports() {
+      try {
+        var all = JSON.parse(localStorage.getItem(patientReportStorageKey) || "{}");
+        return all && typeof all === "object" ? all[currentPatientId || "unknown"] || {} : {};
+      } catch (error) { return {}; }
+    }
+    function isReportedNotTaking(key) { return Boolean(getPatientReports()[key]); }
+    function setReportedNotTaking(key, value) {
+      var all = {};
+      try { all = JSON.parse(localStorage.getItem(patientReportStorageKey) || "{}"); } catch (error) {}
+      if (!all || typeof all !== "object") all = {};
+      var reports = all[currentPatientId || "unknown"] || {};
+      if (value) reports[key] = new Date().toISOString(); else delete reports[key];
+      all[currentPatientId || "unknown"] = reports;
+      localStorage.setItem(patientReportStorageKey, JSON.stringify(all));
+    }
+
+    // Put a red boxed X beside each medicine. Selecting it records or clears the
+    // patient's report; it does not stop a prescription in the health record.
+    function appendMedicationHeading(item, label, key) {
+      var heading = document.createElement("div");
+      heading.className = "medication-heading";
+      var name = document.createElement("span");
+      name.className = "medication-name";
+      name.textContent = label;
+      heading.appendChild(name);
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "not-taking-toggle";
+      button.textContent = "×";
+      var reported = isReportedNotTaking(key);
+      button.setAttribute("aria-pressed", String(reported));
+      button.setAttribute("aria-label", reported ? "Clear report that you are not taking " + label : "Report that you are not taking " + label);
+      button.title = reported ? "Reported not taking. Select to clear this report." : "Select if you are not taking this medicine";
+      button.addEventListener("click", function () {
+        try {
+          setReportedNotTaking(key, !isReportedNotTaking(key));
+          showMedications(medicationRequests);
+        } catch (error) {
+          document.getElementById("review-list-status").textContent = "Could not save this report on the device.";
+        }
+      });
+      heading.appendChild(button);
+      item.appendChild(heading);
+    }
+
+    // List OTC entries and prescriptions the patient reports not taking, for discussion
+    // with a prescriber. The sandbox cannot send them to a clinical system.
+    function renderMedicationReviewList() {
+      var list = document.getElementById("medication-review-list");
+      list.textContent = "";
+      var otc = getOtcItems();
+      otc.forEach(function (entry) {
+        var item = document.createElement("li");
+        item.textContent = (entry.name || "OTC medicine") + (entry.strength ? " " + entry.strength : "") + " — patient-entered; for prescriber review";
+        appendMedicationDetail(item, "Product-label directions: " + (entry.directions || "not recorded"));
+        list.appendChild(item);
+      });
+      var reports = getPatientReports();
+      var reportedCount = 0;
+      medicationRequests.forEach(function (request) {
+        if (!isReportedNotTaking("prescription:" + String(request.id || ""))) return;
+        reportedCount += 1;
+        var item = document.createElement("li");
+        item.textContent = medicationName(request) + " — patient reports not taking; prescriber follow-up requested";
+        list.appendChild(item);
+      });
+      document.getElementById("medication-review-empty").hidden = otc.length > 0 || reportedCount > 0;
+    }
+
+    // Download a draft for the provider's approved secure channel. The download is
+    // not a transmission and does not mean a medicine has been reviewed or approved.
+    function downloadReviewList() {
+      var otc = getOtcItems();
+      var reported = medicationRequests.filter(function (request) {
+        return isReportedNotTaking("prescription:" + String(request.id || ""));
+      });
+      var lines = ["Pillboxx medication review list", "Patient: " + currentPatientName,
+        "Generated: " + new Date().toLocaleString(), "", "OTC medicines and supplements (for prescriber review):"];
+      otc.forEach(function (entry) {
+        lines.push("- " + entry.name + (entry.strength ? " " + entry.strength : "")
+          + " | Label directions: " + (entry.directions || "not recorded") + " | Not yet reviewed or approved");
+      });
+      lines.push("", "Prescription medicines the patient reports not taking:");
+      reported.forEach(function (request) {
+        lines.push("- " + medicationName(request) + " | Patient reports not taking; please review with patient.");
+      });
+      if (!otc.length && !reported.length) lines.push("- No medicines have been added to this review list.");
+      lines.push("", "Sandbox demonstration: this file was not sent to the prescriber or added to the health record. Share only using a provider-approved secure channel.");
+      var blob = new Blob([lines.join("\n")], {type:"text/plain;charset=utf-8"});
+      var link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "pillboxx-medication-review.txt";
+      link.click();
+      URL.revokeObjectURL(link.href);
+      document.getElementById("review-list-status").textContent = "Review list downloaded. It has not been sent to your prescriber.";
     }
 
     // OTC means bought without a prescription. These entries stay in this browser's
@@ -794,6 +908,11 @@
           return;
         }
 
+        if (isReportedNotTaking("prescription:" + String(request.id || ""))) {
+          appendPillboxNote(item, "You reported that you are not taking this medicine. Check with your prescriber before changing your treatment.");
+          list.appendChild(item);
+          return;
+        }
         var instruction = (request.dosageInstruction || []).filter(Boolean)[0];
         var amount = instruction ? pillCount(instruction) : null;
         if (!instruction || !amount) {
@@ -820,6 +939,7 @@
         list.appendChild(item);
       });
       getOtcItems().forEach(function (otc) {
+        if (isReportedNotTaking("otc:" + String(otc.id || ""))) return;
         var item = document.createElement("li");
         var name = document.createElement("span");
         name.className = "medication-name";
