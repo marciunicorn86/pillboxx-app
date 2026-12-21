@@ -134,7 +134,7 @@
       </section>
       <section aria-labelledby="pillboxx-heading">
         <h2 id="pillboxx-heading">Pillboxx</h2>
-        <p>Weekly placement suggestions use the directions recorded for each prescription. Choose a preferred daily section when the prescription does not specify a time.</p>
+        <p>Weekly placement suggestions use the directions recorded for each prescription. Choose the needed pillbox sections when the prescription does not specify all daily times.</p>
         <ul id="pillboxx-list" class="medications" aria-label="Pillboxx placement list"></ul>
       </section>
       <p><a href="./" id="sign-out">Sign out</a></p>
@@ -809,7 +809,7 @@
 
         var frequency = dailyFrequency(instruction);
         var slots = specifiedSlots(instruction);
-        if (frequency && slots.length === frequency) {
+        if (slots.length && (!frequency || slots.length === frequency)) {
           appendPillboxNote(item, "Place " + amount.text + " in the " + slots.join(" and ")
             + " sections " + scheduleDays(instruction) + ".");
         } else if (frequency) {
