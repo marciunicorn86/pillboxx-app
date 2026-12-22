@@ -22,6 +22,13 @@ Pillboxx is a patient-facing aid for reviewing prescriptions and preparing a wee
 
 The meaningful changes from the starter include a patient-oriented medication workflow, visible handling of missing or unclear directions, saved preferences, new-record highlighting, and OTC/camera features. The app is a read-only FHIR client; local OTC notes, patient reports that a medicine is not being taken, and preferences do not update the patient's FHIR chart. Each medicine has a compact red boxed X control. Selecting it records the patient's report locally, and the single legend below the list explains the symbol. A medication review list brings together patient-entered OTC medicines and supplements plus prescriptions the patient reports not taking. The sandbox can download this list as a text draft for sharing through a provider-approved secure channel, but it cannot send the list to a prescriber, record provider approval, or update the chart. OTC entries are clearly marked for review, not approved.
 
+### Patient-reported medication changes and prescriber review
+
+Patients can select the red boxed X beside a medication to report “I’m not taking this medicine.” Selecting it again clears the local report. The symbol is explained once in a legend at the end of the medication list. This action does not stop, discontinue, or edit the FHIR prescription. The report stays in browser local storage and is separated by sandbox patient id.
+
+The review list groups patient-entered OTC medicines and supplements with prescription medicines the patient reports not taking. The patient can download a text draft to share through a provider-approved secure channel. The list says “for prescriber review” and does not show an approval state because there is no prescriber workflow in this sandbox. Nothing is transmitted to a clinic, stored in an EHR, or approved by the app. A production send-and-review workflow would need an authenticated patient-to-provider channel, secure backend and storage, patient identity matching, prescriber authentication and authorization, audit logging, privacy/security controls, and a defined workflow to return provider decisions.
+
+
 ## Requirement 2: FHIR data retrieval and use
 
 The certification launch uses the SMART Health IT R4 simulator. In `launch.html`, `sandboxIss` is the FHIR base URL (`iss`) for the simulator. The fhirclient SDK uses SMART discovery metadata from that server to find the authorization and token endpoints.
@@ -59,13 +66,11 @@ All patient records used in this demonstration come from the SMART Health IT syn
 
 The app reads Patient and MedicationRequest resources only. It does not write to FHIR, reconcile conflicting prescriptions, check drug interactions, determine whether a medication is safe, or replace a clinician or pharmacist. OTC entries, patient-reported not-taking flags, and pillbox time preferences are stored in browser local storage on that device and are not synchronized to the chart. The generated review list is a downloadable draft only; do not send real patient information through the public sandbox. UPC matching is optional and may be wrong or unavailable; patients must check the package and enter its label directions. The camera magnifies a live preview but does not capture or send a photo.
 
-## Patient-reported medication changes and prescriber review
+## Requirement 6: Not applicable
 
-Patients can select the red boxed X beside a medication to report “I’m not taking this medicine.” Selecting it again clears the local report. The symbol is explained once in a legend at the end of the medication list. This action does not stop, discontinue, or edit the FHIR prescription. The report stays in browser local storage and is separated by sandbox patient id.
+**Requirement 6: Not applicable.** The app does not currently transmit an IPS summary, SMART Health Link, QR code, or another patient-to-provider health-record sharing payload. Its downloadable medication review draft and patient-reported changes can help patients prepare for a medication conversation, but they are not a CMS “Kill the Clipboard” exchange. The current implementation does not send FHIR data to an EHR, verify identity to CMS requirements, or connect to a CMS Aligned Network.
 
-The review list groups patient-entered OTC medicines and supplements with prescription medicines the patient reports not taking. The patient can download a text draft to share through a provider-approved secure channel. The list says “for prescriber review” and does not show an approval state because there is no prescriber workflow in this sandbox. Nothing is transmitted to a clinic, stored in an EHR, or approved by the app. A production send-and-review workflow would need an authenticated patient-to-provider channel, secure backend and storage, patient identity matching, prescriber authentication and authorization, audit logging, privacy/security controls, and a defined workflow to return provider decisions.
-
-## CMS “Kill the Clipboard” connection
+### CMS “Kill the Clipboard” connection
 
 Pillboxx’s current purpose is only a preparation aid: it does not transmit FHIR data, verify identity to CMS standards, connect to a CMS Aligned Network, or replace check-in forms. It is supportive groundwork, not as a compliant or complete CMS “Kill the Clipboard” implementation. See [CMS: Kill the Clipboard](https://www.cms.gov/health-tech-ecosystem/early-adopters/kill-the-clipboard) and [CMS: Medicare App Library requirements](https://www.cms.gov/initiatives/health-technology-ecosystem/overview/submit-your-app/requirements-medicare-app-library). However, the next planned step is to add the ability to use a QR code to transmit the patient's current, in-use medication list to a provider.
 
@@ -79,10 +84,6 @@ The following work is planned, not implemented in this sandbox yet:
 - **Prescriber review of patient reports:** Add an authenticated, auditable way for the patient to send OTC medicines, supplements, and “not taking” reports to a clinician review queue. For each item, an authorized provider should be able to mark approved, needs follow-up or more information, or not approved, add an optional note, and return the dated decision to the patient. The app should preserve the patient-entered source and never change a prescription automatically. The current sandbox only downloads a text draft locally. A future service needs secure transport, identity matching, access controls, retention rules, and a defined provider workflow.
 
 These refinements could support a broader medication-reconciliation workflow and help reduce repeated paper medication histories. They do not by themselves meet CMS “Kill the Clipboard” requirements. That initiative describes secure, identity-verified FHIR exchange at the point of care, including shareable FHIR summaries such as QR codes or Smart Health Cards/Links and connected networks. Pillboxx currently provides no such live exchange.
-
-## Requirement 6: Not applicable
-
-**Requirement 6: Not applicable.** The app does not currently transmit an IPS summary, SMART Health Link, QR code, or another patient-to-provider health-record sharing payload. Its downloadable medication review draft and patient-reported changes can help patients prepare for a medication conversation, but they are not a CMS “Kill the Clipboard” exchange. The current implementation does not send FHIR data to an EHR, verify identity to CMS requirements, or connect to a CMS Aligned Network.
 
 ## Optional public-server preview
 
